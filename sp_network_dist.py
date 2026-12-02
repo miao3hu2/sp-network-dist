@@ -53,7 +53,10 @@ class EmpiricalEvalDist:
         if self._pdf is not None:
             return self._pdf(x)
         Cauchy = self._Cauchy if self._Cauchy is not None else self._Cauchy_from_S
-        return (-1.0 / np.pi) * np.imag(Cauchy(x + 1j * eps))
+        z = x + 1j * eps
+        # density of the continuous part only: remove the atom's atom/z contribution,
+        # which would otherwise leak into small x as atom * eps / (pi x^2)
+        return (-1.0 / np.pi) * np.imag(Cauchy(z) - self.atom / z)
 
     def Cauchy(self, z: _Cplx) -> _Cplx:
         if self._Cauchy is not None:
@@ -258,6 +261,20 @@ def free_multiplicative_convolution(dist1: EmpiricalEvalDist, dist2: EmpiricalEv
     )
 
 
+def redimension(dist: EmpiricalEvalDist, n_from: int, n_to: int) -> EmpiricalEvalDist:
+    if n_from == n_to:
+        return dist
+    r = n_from / n_to
+    atom = 1.0 - r * (1.0 - dist.atom)
+    if atom < -1e-9:
+        raise ValueError(f"cannot fit the non-zero spectrum of a {n_from}-dim law into {n_to} dims")
+    return EmpiricalEvalDist(
+        _pdf=lambda x: r * dist.pdf(x),
+        _Cauchy=lambda z: r * dist.Cauchy(z) + (1.0 - r) / _nz(np.asarray(z, dtype=_ctype)),
+        atom=max(atom, 0.0),
+    )
+
+
 def classical_multiplicative_convolution(dist1: EmpiricalEvalDist, dist2: EmpiricalEvalDist) -> EmpiricalEvalDist:
     # log-domain (multiplicative) convolution via FFT, built once and cached (grid,
     # pdfs, and FFTs do not depend on the query points).
@@ -295,24 +312,6 @@ class _Module:
     first_in: list
     last_out: list
 
-    def _repeat(self, op, n: int):
-        m = self
-        for _ in range(int(n) - 1):
-            m = op(m, self)
-        return m
-
-    def __mul__(self, other): # series   -> free convolution
-        return Sequential(self, other) if isinstance(other, _Module) else NotImplemented
-
-    def __add__(self, other): # parallel -> classical convolution
-        return Parallel(self, other) if isinstance(other, _Module) else NotImplemented
-
-    def __pow__(self, n): # module ** n  -> n in series
-        return self._repeat(Sequential, n)
-
-    def __rmul__(self, n): # n * module   -> n in parallel
-        return self._repeat(Parallel, n)
-
 
 class Neuron(_Module):
     def __init__(self, d_in, d_out, sig=1.0):
@@ -343,7 +342,13 @@ def _check_series(a: _Module, b: _Module):
             f"but b expects {d_in} (={b.first_in[0]}^{b.first_k})")
 
 
-class Sequential(_Module):
+class Series(_Module):
+    def __new__(cls, *items, sig=1.0):
+        # on the abstract neuron `u` (inside `infer`) only record the structure
+        if any(isinstance(x, _Sym) for x in items):
+            return _Sym("ser", items)
+        return super().__new__(cls)
+
     def __init__(self, *items, sig=1.0):
         if all(isinstance(x, int) for x in items):
             if len(items) < 2:
@@ -352,12 +357,15 @@ class Sequential(_Module):
         elif all(isinstance(x, _Module) for x in items):
             mods = list(items)
         else:
-            raise TypeError("Sequential args must be all ints or all modules")
+            raise TypeError("Series args must be all ints or all modules")
+
 
         dist = mods[0].dist
         for a, b in zip(mods, mods[1:]):
             _check_series(a, b)
-            dist = free_multiplicative_convolution(dist, b.dist)
+            n, n_out = prod(a.last_out), prod(b.last_out)
+            on_interface = free_multiplicative_convolution(dist, redimension(b.dist, n_out, n))
+            dist = redimension(on_interface, n, n_out)
 
         self.dist = dist
         self.first_k, self.first_in = mods[0].first_k, mods[0].first_in
@@ -365,9 +373,15 @@ class Sequential(_Module):
 
 
 class Parallel(_Module):
+    def __new__(cls, *modules):
+        # on the abstract neuron `u` (inside `infer`) only record the structure
+        if any(isinstance(m, _Sym) for m in modules):
+            return _Sym("par", modules)
+        return super().__new__(cls)
+
     def __init__(self, *modules):
         if len(modules) < 2 or not all(isinstance(m, _Module) for m in modules):
-            raise TypeError("Parallel needs >= 2 modules (Neuron/Sequential/Parallel)")
+            raise TypeError("Parallel needs >= 2 modules (Neuron/Series/Parallel)")
 
         self.dist = reduce(classical_multiplicative_convolution, (m.dist for m in modules))
         self.first_k = sum(m.first_k for m in modules)
@@ -379,22 +393,10 @@ class Parallel(_Module):
 class _Sym:
     """Structure-only node for a symbolic series-parallel expression over an abstract
     neuron `u`. Carries no distribution; `infer` assigns concrete dims/laws afterward.
-    Series (`*`) and parallel (`+`) build binary nodes; `**` / `int *` repeat them.
+    Built by calling Series(...) / Parallel(...) on `u`.
     """
     def __init__(self, kind: str, children=()):    # kind in {'leaf', 'ser', 'par'}
         self.kind, self.children = kind, list(children)
-
-    def __mul__(self, o):  # series
-        return _Sym("ser", (self, o)) if isinstance(o, _Sym) else NotImplemented
-
-    def __add__(self, o):  # parallel
-        return _Sym("par", (self, o)) if isinstance(o, _Sym) else NotImplemented
-
-    def __pow__(self, n):  # u ** n  -> n copies in series
-        return reduce(lambda m, _: _Sym("ser", (m, self)), range(int(n) - 1), self)
-
-    def __rmul__(self, n): # int * u -> n copies in parallel
-        return reduce(lambda m, _: _Sym("par", (m, self)), range(int(n) - 1), self)
 
 
 def _fresh(node: _Sym) -> _Sym:
@@ -412,20 +414,20 @@ def _analyze(node: _Sym):
     if node.kind == "leaf":
         node.in_deg = node.out_deg = 1
         return [node], [node]
-    a, b = (_analyze(c) for c in node.children)
-    (la, ra), (lb, rb) = a, b
+    bounds = [_analyze(c) for c in node.children]
     if node.kind == "par":
-        return la + lb, ra + rb
-    for leaf in ra:                # left block's right boundary -> b's first layer
-        leaf.out_deg = len(lb)
-    for leaf in lb:                # right block's left boundary -> a's last layer
-        leaf.in_deg = len(ra)
-    return la, rb
+        return [x for lb, _ in bounds for x in lb], [x for _, rb in bounds for x in rb]
+    for (_, ra), (lb, _) in zip(bounds, bounds[1:]):
+        for leaf in ra:            # left block's right boundary -> next block's first layer
+            leaf.out_deg = len(lb)
+        for leaf in lb:            # next block's left boundary -> left block's last layer
+            leaf.in_deg = len(ra)
+    return bounds[0][0], bounds[-1][1]
 
 
 def _flatten(node: _Sym, kind: str):
-    # Collapse a run of one kind (the binary '*'/'+' nodes are associative) into its
-    # non-`kind` parts, so a chain becomes a single Sequential/Parallel call.
+    # Collapse nested nodes of one kind (series and parallel are associative) into their
+    # non-`kind` parts, so a chain becomes a single Series/Parallel call.
     if node.kind != kind:
         return [node]
     return [p for c in node.children for p in _flatten(c, kind)]
@@ -437,7 +439,7 @@ def _build(node: _Sym, d: int, sig: _ftype) -> _Module:
     if node.kind == "leaf":
         return Neuron(d ** node.in_deg, d ** node.out_deg, sig)
     mods = [_build(p, d, sig) for p in _flatten(node, node.kind)]
-    return Sequential(*mods) if node.kind == "ser" else Parallel(*mods)
+    return Series(*mods) if node.kind == "ser" else Parallel(*mods)
 
 
 def infer(network, d: int, sig: _ftype = 1.0):
@@ -445,7 +447,7 @@ def infer(network, d: int, sig: _ftype = 1.0):
     dimension of the vector space carried by each connecting edge.
 
     `network` is either a _Module (returned as-is) or a callable u -> expression written
-    with the canonical * (series) / + (parallel) operators, e.g. ``lambda u: (u * u) + u``.
+    with Series(...) / Parallel(...), e.g. ``lambda u: Parallel(Series(u, u), u)``.
     Each neuron's dimensions are inferred from topology: a neuron wired to k neurons on
     its left and l on its right is ``d**k -> d**l`` (a free outer-boundary side counts as
     one channel, d**1). So series/parallel fan-in and fan-out bend each neuron's
@@ -455,7 +457,7 @@ def infer(network, d: int, sig: _ftype = 1.0):
         return network
     ast = network(_Sym("leaf"))
     if not isinstance(ast, _Sym):
-        raise TypeError("network(u) must be built from the * and + operators")
+        raise TypeError("network(u) must be built from Series(...) and Parallel(...)")
     ast = _fresh(ast)
     _analyze(ast)
     return _build(ast, d, sig)

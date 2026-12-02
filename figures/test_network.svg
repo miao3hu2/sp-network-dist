@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="400" viewBox="0 0 780 400"
+     font-family="Helvetica, Arial, sans-serif">
+  <title>Series-parallel test network: two parallel pairs of Gaussian tensors in series</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7"
+            orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+  </defs>
+
+  <rect width="780" height="400" fill="#ffffff"/>
+
+  <!-- title -->
+  <text x="390" y="34" text-anchor="middle" font-size="18" fill="#222" font-family="Menlo, Consolas, monospace">infer(lambda u: Series(Parallel(u, u), Parallel(u, u)), d)</text>
+
+  <!-- parallel groups -->
+  <rect x="168" y="62" width="144" height="236" rx="14" fill="none" stroke="#9c9c9c"
+        stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="240" y="84" text-anchor="middle" font-size="14" fill="#6b6b6b">parallel</text>
+  <rect x="468" y="62" width="144" height="236" rx="14" fill="none" stroke="#9c9c9c"
+        stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="540" y="84" text-anchor="middle" font-size="14" fill="#6b6b6b">parallel</text>
+
+  <!-- edges: input -> a, b -->
+  <g stroke="#555" stroke-width="1.8" fill="none" marker-end="url(#arrow)">
+    <path d="M78,180 C120,180 140,125 183,125"/>
+    <path d="M78,180 C120,180 140,235 183,235"/>
+    <!-- complete bipartite junction -->
+    <path d="M297,125 L483,125"/>
+    <path d="M297,125 L483,235"/>
+    <path d="M297,235 L483,125"/>
+    <path d="M297,235 L483,235"/>
+    <!-- c, d -> output -->
+    <path d="M597,125 C640,125 660,180 700,180"/>
+    <path d="M597,235 C640,235 660,180 700,180"/>
+  </g>
+
+  <text x="390" y="84" text-anchor="middle" font-size="14" fill="#6b6b6b">series</text>
+
+  <!-- edge dimension labels -->
+  <g font-size="14" font-style="italic" fill="#555" text-anchor="middle">
+    <text x="128" y="138">d</text>
+    <text x="128" y="234">d</text>
+    <text x="390" y="117">d</text>
+    <text x="390" y="253">d</text>
+    <text x="345" y="158">d</text>
+    <text x="345" y="212">d</text>
+    <text x="652" y="138">d</text>
+    <text x="652" y="234">d</text>
+  </g>
+
+  <!-- terminals -->
+  <circle cx="64" cy="180" r="14" fill="#ffffff" stroke="#333" stroke-width="2"/>
+  <text x="64" y="215" text-anchor="middle" font-size="13" fill="#333">in</text>
+  <text x="64" y="232" text-anchor="middle" font-size="13" font-style="italic" fill="#555">d²</text>
+  <circle cx="716" cy="180" r="14" fill="#ffffff" stroke="#333" stroke-width="2"/>
+  <text x="716" y="215" text-anchor="middle" font-size="13" fill="#333">out</text>
+  <text x="716" y="232" text-anchor="middle" font-size="13" font-style="italic" fill="#555">d²</text>
+
+  <!-- neurons -->
+  <g stroke="#257de0" stroke-width="2" fill="#e8f1fc">
+    <rect x="183" y="100" width="114" height="50" rx="8"/>
+    <rect x="183" y="210" width="114" height="50" rx="8"/>
+    <rect x="483" y="100" width="114" height="50" rx="8"/>
+    <rect x="483" y="210" width="114" height="50" rx="8"/>
+  </g>
+  <g text-anchor="middle" fill="#1b1b1b">
+    <text x="240" y="122" font-size="15" font-weight="bold">Gaussian</text>
+    <text x="240" y="142" font-size="13" font-style="italic">d → d²</text>
+    <text x="240" y="232" font-size="15" font-weight="bold">Gaussian</text>
+    <text x="240" y="252" font-size="13" font-style="italic">d → d²</text>
+    <text x="540" y="122" font-size="15" font-weight="bold">Gaussian</text>
+    <text x="540" y="142" font-size="13" font-style="italic">d² → d</text>
+    <text x="540" y="232" font-size="15" font-weight="bold">Gaussian</text>
+    <text x="540" y="252" font-size="13" font-style="italic">d² → d</text>
+  </g>
+
+  <!-- caption -->
+  <g text-anchor="middle" font-size="13" fill="#444">
+    <text x="390" y="336">Each edge carries a <tspan font-style="italic">d</tspan>-dimensional space. The spectrum is that of MᵀM for the d² × d² network matrix M. </text>
+    <text x="390" y="358">Every box is an independent copy of a real Gaussian matrix in ℝ<tspan baseline-shift="super" font-size="10">d_in × d_out</tspan> with i.i.d. N(0, σ²/d_in) entries.</text>
+    <text x="390" y="380">Parallel blocks combine by tensor product and series junctions are complete bipartite. </text>
+  </g>
+</svg>
