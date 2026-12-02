@@ -68,4 +68,4 @@ Note that the discontinuity of the theoretical curve comes from nonideal numeric
 
 ## Caveats
 
-I am using mostly brutal force methods to compute Cauchy transform, Stieltjes inversion, and S transformation, so running the package for a large series-parallel network would require large memory and take long time. An optimization of this package will be considered if I find my package useful in practice. Feel free to leave comments.
+I am using mostly brutal force methods to compute Cauchy transform, Stieltjes inversion, and S transform, so running the package for a large series-parallel network would require large memory and take long time. An optimization of this package will be considered if I find my package useful in practice. Feel free to leave comments.
